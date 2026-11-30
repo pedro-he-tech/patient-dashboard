@@ -2,18 +2,52 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatBirthDate, fullName, maskSsn } from "@/lib/patients/display";
-import type { SaveConflict } from "@/lib/patients/form";
+import type {
+  PossibleDuplicateConflict,
+  SsnConflict,
+} from "@/lib/patients/form";
 
 export function DuplicateNotice({
   conflict,
   pending,
+  restoring = false,
+  restoreError = null,
   onConfirm,
+  onRestore,
 }: {
-  conflict: SaveConflict;
+  conflict: SsnConflict | PossibleDuplicateConflict;
   pending: boolean;
+  restoring?: boolean;
+  restoreError?: string | null;
   onConfirm: () => void;
+  onRestore?: (existingId: string) => void;
 }) {
   if (conflict.kind === "ssn_duplicate") {
+    if (conflict.existingDeleted) {
+      return (
+        <Alert variant="destructive">
+          <AlertTitle>This SSN belongs to a deleted patient</AlertTitle>
+          <AlertDescription>
+            <p>{conflict.message}</p>
+            {restoreError ? (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                {restoreError}
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3"
+              disabled={restoring || pending}
+              onClick={() => onRestore?.(conflict.existingId)}
+            >
+              {restoring ? "Restoring…" : "Restore existing patient"}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      );
+    }
+
     return (
       <Alert variant="destructive">
         <AlertTitle>This SSN is already on file</AlertTitle>
@@ -23,10 +57,6 @@ export function DuplicateNotice({
             <Link href={`/patients/${conflict.existingId}`}>
               Open the existing patient
             </Link>
-          </p>
-          <p className="mt-2">
-            If that chart was deleted, restore it from Deleted patients instead
-            of creating another one.
           </p>
         </AlertDescription>
       </Alert>

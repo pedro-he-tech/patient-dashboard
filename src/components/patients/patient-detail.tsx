@@ -15,6 +15,7 @@ import {
   maskSsn,
   statusLabel,
 } from "@/lib/patients/display";
+import { conflictFromBody } from "@/lib/patients/form";
 import {
   PATIENT_STATUSES,
   type PatientResponse,
@@ -38,18 +39,25 @@ export function PatientDetail({ id }: { id: string }) {
     setSavingStatus(true);
     setStatusError(null);
     try {
-      await apiRequest(`/api/patients/${id}`, {
+      const updated = await apiRequest<PatientResponse>(`/api/patients/${id}`, {
         method: "PATCH",
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, version: patient.data.version }),
       });
-      patient.reload();
+      patient.setData(updated);
       history.reload();
     } catch (caught) {
-      const message =
-        caught instanceof ApiRequestError
-          ? "Could not change the status."
-          : "Could not change the status.";
-      setStatusError(message);
+      if (caught instanceof ApiRequestError && caught.status === 409) {
+        const conflict = conflictFromBody(caught.body);
+        if (conflict?.kind === "version_conflict") {
+          patient.setData(conflict.currentPatient);
+          history.reload();
+          setStatusError(
+            "This patient was updated by someone else. Showing the latest status — try again if you still want to change it.",
+          );
+          return;
+        }
+      }
+      setStatusError("Could not change the status.");
     } finally {
       setSavingStatus(false);
     }

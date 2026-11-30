@@ -67,6 +67,8 @@ model Patient {
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// Optimistic concurrency counter incremented on update, soft delete, and restore.
+  version   Int       @default(1)
   /// Set when a provider hides a mistaken or duplicate record. Null means the
   /// row is visible. Distinct from status `churned`, which stays on the main list.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)

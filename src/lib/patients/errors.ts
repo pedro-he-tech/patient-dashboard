@@ -18,11 +18,24 @@ export class PatientValidationError extends Error {
  */
 export class SsnDuplicateError extends Error {
   readonly existingId: string;
+  readonly existingDeleted: boolean;
 
-  constructor(existingId: string) {
+  constructor(existingId: string, existingDeleted = false) {
     super("SSN already on file");
     this.name = "SsnDuplicateError";
     this.existingId = existingId;
+    this.existingDeleted = existingDeleted;
+  }
+}
+
+/** Another request modified this chart since the caller loaded it. */
+export class VersionConflictError extends Error {
+  readonly currentPatient: PatientResponse;
+
+  constructor(currentPatient: PatientResponse) {
+    super("Patient was updated by someone else");
+    this.name = "VersionConflictError";
+    this.currentPatient = currentPatient;
   }
 }
 

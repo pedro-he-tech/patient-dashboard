@@ -9,6 +9,7 @@ export type ApiState<T> = {
   notFound: boolean;
   error: string | null;
   reload: () => void;
+  setData: (data: T) => void;
 };
 
 type Cache<T> = {
@@ -36,6 +37,22 @@ export function useApi<T>(
   const reload = useCallback(() => {
     setReloadKey((key) => key + 1);
   }, []);
+
+  const setData = useCallback(
+    (data: T) => {
+      if (!path) {
+        return;
+      }
+      setCache({
+        path,
+        reloadKey,
+        data,
+        error: null,
+        notFound: false,
+      });
+    },
+    [path, reloadKey],
+  );
 
   useEffect(() => {
     if (!path) {
@@ -84,7 +101,8 @@ export function useApi<T>(
     return () => controller.abort();
   }, [path, reloadKey, keepPrevious]);
 
-  const settled = cache !== null && cache.path === path && cache.reloadKey === reloadKey;
+  const settled =
+    cache !== null && cache.path === path && cache.reloadKey === reloadKey;
   const showPrevious = keepPrevious || (cache !== null && cache.path === path);
 
   return {
@@ -93,5 +111,6 @@ export function useApi<T>(
     notFound: settled && cache.notFound,
     error: settled ? cache.error : null,
     reload,
+    setData,
   };
 }

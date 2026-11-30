@@ -16,13 +16,13 @@ The list, the create form, a chart with its timeline, and the deleted archive.
 
 ## Tech stack
 
-| Choice | Why |
-| --- | --- |
-| Next.js App Router | Pages and Route Handlers live in one tree, so the UI and the API ship together. |
-| TypeScript strict | Null SSN fields and the wire types fail the build instead of failing at runtime. |
-| Tailwind and shadcn/ui | Utility layout plus a small set of accessible components, without a second design system. |
+| Choice                  | Why                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Next.js App Router      | Pages and Route Handlers live in one tree, so the UI and the API ship together.                                     |
+| TypeScript strict       | Null SSN fields and the wire types fail the build instead of failing at runtime.                                    |
+| Tailwind and shadcn/ui  | Utility layout plus a small set of accessible components, without a second design system.                           |
 | Prisma 7 and PostgreSQL | Typed queries, migrations, and transactions. Postgres holds the partial indexes and the status-history foreign key. |
-| Zod, shared | The forms and the API import the same schemas, so a value the form accepts is a value the API accepts. |
+| Zod, shared             | The forms and the API import the same schemas, so a value the form accepts is a value the API accepts.              |
 
 ## Getting started
 
@@ -54,12 +54,12 @@ Losing the encryption key makes stored SSNs unreadable. Changing the HMAC key ma
 
 `npm run db:seed` loads eight fictional patients. Five have fake SSNs in the unissued 900–999 range, and one row is soft-deleted. Running it again clears patients and status history, then writes them back.
 
-| Command | What it does |
-| --- | --- |
-| `npm test` | Vitest. Creates `patient_dashboard_test`, applies migrations with `prisma migrate deploy`, and leaves the dev database alone. |
-| `npm run lint` | ESLint. |
-| `npm run build` | Production build. |
-| `npm run format` | Prettier rewrite. `npm run format:check` only checks. |
+| Command          | What it does                                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`       | Vitest. Creates `patient_dashboard_test`, applies migrations with `prisma migrate deploy`, and leaves the dev database alone. |
+| `npm run lint`   | ESLint.                                                                                                                       |
+| `npm run build`  | Production build.                                                                                                             |
+| `npm run format` | Prettier rewrite. `npm run format:check` only checks.                                                                         |
 
 ## Project structure
 
@@ -107,18 +107,18 @@ The live status filter is a partial index (`deleted_at IS NULL`) declared in the
 
 JSON fields are snake_case (`date_of_birth`, `page_size`, `ssn_last4`). Responses never include the full SSN, the ciphertext, or the hash. List responses are `{ data, total, page, page_size }`. Default page size is 20, maximum 100. Sort is `last_name` (default), `date_of_birth`, `created_at`, or `status`, with `asc` or `desc`. A `page_size` over 100 is 422, not clamped.
 
-| Method | Path | Purpose | Status |
-| --- | --- | --- | --- |
-| `GET` | `/api/patients` | Live patients. `search`, repeated or comma-separated `status`, `sort`, `order`, `page`, `page_size`. | 200, 422 |
-| `POST` | `/api/patients` | Create. `?confirm_duplicate=true` accepts a same name and date of birth. | 201, 409, 422 |
-| `GET` | `/api/patients/deleted` | Soft-deleted patients. Same query as the live list. | 200, 422 |
-| `GET` | `/api/patients/:id` | One live patient. Missing, deleted, or a non-UUID id. | 200, 404 |
-| `PATCH` | `/api/patients/:id` | Partial update. Omitted SSN is left alone; `ssn: null` clears it. | 200, 404, 409, 422 |
-| `DELETE` | `/api/patients/:id` | Soft delete. Empty body. | 204, 404 |
-| `POST` | `/api/patients/:id/restore` | Clear `deleted_at`. Already-live is 200. | 200, 404 |
-| `GET` | `/api/patients/:id/status-history` | `{ data }`, newest first. Deleted patients are 404. | 200, 404 |
+| Method   | Path                               | Purpose                                                                                              | Status             |
+| -------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------ |
+| `GET`    | `/api/patients`                    | Live patients. `search`, repeated or comma-separated `status`, `sort`, `order`, `page`, `page_size`. | 200, 422           |
+| `POST`   | `/api/patients`                    | Create. `?confirm_duplicate=true` accepts a same name and date of birth.                             | 201, 409, 422      |
+| `GET`    | `/api/patients/deleted`            | Soft-deleted patients. Same query as the live list.                                                  | 200, 422           |
+| `GET`    | `/api/patients/:id`                | One live patient. Missing, deleted, or a non-UUID id.                                                | 200, 404           |
+| `PATCH`  | `/api/patients/:id`                | Partial update. Omitted SSN is left alone; `ssn: null` clears it.                                    | 200, 404, 409, 422 |
+| `DELETE` | `/api/patients/:id`                | Soft delete. Empty body.                                                                             | 204, 404           |
+| `POST`   | `/api/patients/:id/restore`        | Clear `deleted_at`. Already-live is 200.                                                             | 200, 404           |
+| `GET`    | `/api/patients/:id/status-history` | `{ data }`, newest first. Deleted patients are 404.                                                  | 200, 404           |
 
-`422` is `{ errors: { field: message } }`. `409` is either `{ error: "ssn_duplicate", existing_id }` or `{ error: "possible_duplicate", possible_duplicates }`. `404` is `{ error: "not_found" }`.
+`422` is `{ errors: { field: message } }`. `409` is `{ error: "ssn_duplicate", existing_id, existing_deleted }`, `{ error: "possible_duplicate", possible_duplicates }`, or `{ error: "version_conflict", current_patient }`. `404` is `{ error: "not_found" }`.
 
 ## Design decisions
 

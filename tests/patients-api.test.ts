@@ -33,6 +33,7 @@ type PatientBody = {
   zip_code: string;
   country: string;
   ssn_last4: string | null;
+  version: number;
   deleted_at: string | null;
 };
 
@@ -204,6 +205,7 @@ describe("duplicate patients", () => {
     expect(await again.json()).toMatchObject({
       error: "ssn_duplicate",
       existing_id: first.id,
+      existing_deleted: false,
     });
 
     const removed = await DELETE(
@@ -217,7 +219,11 @@ describe("duplicate patients", () => {
       ssn: "900-12-3456",
     });
     expect(afterDelete.status).toBe(409);
-    expect(await afterDelete.json()).toMatchObject({ existing_id: first.id });
+    expect(await afterDelete.json()).toMatchObject({
+      error: "ssn_duplicate",
+      existing_id: first.id,
+      existing_deleted: true,
+    });
   });
 
   it("warns on the same name and date of birth, then allows a confirmed create", async () => {
@@ -556,5 +562,91 @@ describe("patient lifecycle", () => {
       ctx(other.id),
     );
     expect(response.status).toBe(200);
+  });
+
+  it("enforces optimistic concurrency with version and increments on mutations", async () => {
+    const created = await createOk({ status: "inquiry" });
+    expect(created.version).toBe(1);
+
+    const updated = await PATCH(
+      request(`/api/patients/${created.id}`, "PATCH", {
+        city: "Cambridge",
+        status: "onboarding",
+        version: created.version,
+      }),
+      ctx(created.id),
+    );
+    expect(updated.status).toBe(200);
+    const updatedBody = (await updated.json()) as PatientBody;
+    expect(updatedBody.version).toBe(2);
+
+    const stale = await PATCH(
+      request(`/api/patients/${created.id}`, "PATCH", {
+        city: "Worcester",
+        status: "active",
+        version: 1,
+      }),
+      ctx(created.id),
+    );
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({
+      error: "version_conflict",
+      current_patient: {
+        id: created.id,
+        city: "Cambridge",
+        status: "onboarding",
+        version: 2,
+      },
+    });
+
+    const badZero = await PATCH(
+      request(`/api/patients/${created.id}`, "PATCH", { version: 0 }),
+      ctx(created.id),
+    );
+    expect(badZero.status).toBe(422);
+
+    const badFloat = await PATCH(
+      request(`/api/patients/${created.id}`, "PATCH", { version: 1.5 }),
+      ctx(created.id),
+    );
+    expect(badFloat.status).toBe(422);
+
+    const [firstRace, secondRace] = await Promise.all([
+      PATCH(
+        request(`/api/patients/${created.id}`, "PATCH", {
+          status: "active",
+          version: 2,
+        }),
+        ctx(created.id),
+      ),
+      PATCH(
+        request(`/api/patients/${created.id}`, "PATCH", {
+          status: "churned",
+          version: 2,
+        }),
+        ctx(created.id),
+      ),
+    ]);
+    expect([firstRace.status, secondRace.status].sort()).toEqual([200, 409]);
+    const loser = firstRace.status === 409 ? firstRace : secondRace;
+    expect(await loser.json()).toMatchObject({
+      error: "version_conflict",
+      current_patient: { id: created.id, version: 3 },
+    });
+
+    const history = await getHistory(request("/x", "GET"), ctx(created.id));
+    expect(((await history.json()) as { data: unknown[] }).data).toHaveLength(
+      3,
+    );
+
+    expect(
+      (await DELETE(request("/x", "DELETE"), ctx(created.id))).status,
+    ).toBe(204);
+    const restored = await restorePatient(
+      request("/x", "POST"),
+      ctx(created.id),
+    );
+    expect(restored.status).toBe(200);
+    expect(((await restored.json()) as PatientBody).version).toBe(5);
   });
 });

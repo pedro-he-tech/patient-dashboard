@@ -234,6 +234,11 @@ export const updatePatientSchema = z.object({
   zip_code: zipCodeSchema.optional(),
   country: countrySchema.optional(),
   ssn: updateSsnSchema,
+  version: z
+    .number({ error: "Version must be a positive integer." })
+    .int("Version must be a positive integer.")
+    .min(1, "Version must be a positive integer.")
+    .optional(),
 });
 
 const wholeNumber = z

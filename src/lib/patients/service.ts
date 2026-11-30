@@ -6,6 +6,7 @@ import {
   PatientNotFoundError,
   PossibleDuplicateError,
   SsnDuplicateError,
+  VersionConflictError,
 } from "./errors";
 import type {
   CreatePatientInput,
@@ -93,10 +94,10 @@ async function assertSsnAvailable(
 ): Promise<void> {
   const existing = await db.patient.findUnique({
     where: { ssnHash: hashSsn(ssn) },
-    select: { id: true },
+    select: { id: true, deletedAt: true },
   });
   if (existing && existing.id !== exceptId) {
-    throw new SsnDuplicateError(existing.id);
+    throw new SsnDuplicateError(existing.id, existing.deletedAt !== null);
   }
 }
 
@@ -178,15 +179,20 @@ async function listPatients(
     { id: "asc" as const },
   ];
 
-  const [total, rows] = await prisma.$transaction([
-    prisma.patient.count({ where }),
-    prisma.patient.findMany({
-      where,
-      orderBy,
-      skip: (query.page - 1) * query.page_size,
-      take: query.page_size,
-    }),
-  ]);
+  const [total, rows] = await prisma.$transaction(
+    [
+      prisma.patient.count({ where }),
+      prisma.patient.findMany({
+        where,
+        orderBy,
+        skip: (query.page - 1) * query.page_size,
+        take: query.page_size,
+      }),
+    ],
+    {
+      isolationLevel: PrismaNamespace.TransactionIsolationLevel.RepeatableRead,
+    },
+  );
 
   return {
     data: rows.map(serializePatient),
@@ -268,18 +274,20 @@ export async function createPatient(
     if (isUniqueViolation(error) && input.ssn) {
       const existing = await prisma.patient.findUnique({
         where: { ssnHash: hashSsn(input.ssn) },
-        select: { id: true },
+        select: { id: true, deletedAt: true },
       });
       if (existing) {
-        throw new SsnDuplicateError(existing.id);
+        throw new SsnDuplicateError(existing.id, existing.deletedAt !== null);
       }
     }
     throw error;
   }
 }
 
-function updateData(input: UpdatePatientInput): Prisma.PatientUpdateInput {
-  const data: Prisma.PatientUpdateInput = {};
+function updateData(
+  input: UpdatePatientInput,
+): Prisma.PatientUpdateManyMutationInput {
+  const data: Prisma.PatientUpdateManyMutationInput = {};
 
   if (input.first_name !== undefined) data.firstName = input.first_name;
   if (input.middle_name !== undefined) data.middleName = input.middle_name;
@@ -326,14 +334,28 @@ export async function updatePatient(
         throw new PatientNotFoundError();
       }
 
+      if (input.version !== undefined && existing.version !== input.version) {
+        throw new VersionConflictError(serializePatient(existing));
+      }
+
       if (input.ssn) {
         await assertSsnAvailable(tx, input.ssn, id);
       }
 
-      const updated = await tx.patient.update({
-        where: { id },
-        data: updateData(input),
+      const expectedVersion = input.version ?? existing.version;
+      const { count } = await tx.patient.updateMany({
+        where: { id, deletedAt: null, version: expectedVersion },
+        data: { ...updateData(input), version: { increment: 1 } },
       });
+      if (count === 0) {
+        const latest = await tx.patient.findUnique({ where: { id } });
+        if (!latest || latest.deletedAt) {
+          throw new PatientNotFoundError();
+        }
+        throw new VersionConflictError(serializePatient(latest));
+      }
+
+      const updated = await tx.patient.findUniqueOrThrow({ where: { id } });
 
       if (input.status !== undefined && input.status !== existing.status) {
         await tx.patientStatusHistory.create({
@@ -351,10 +373,10 @@ export async function updatePatient(
     if (isUniqueViolation(error) && input.ssn) {
       const existing = await prisma.patient.findUnique({
         where: { ssnHash: hashSsn(input.ssn) },
-        select: { id: true },
+        select: { id: true, deletedAt: true },
       });
       if (existing) {
-        throw new SsnDuplicateError(existing.id);
+        throw new SsnDuplicateError(existing.id, existing.deletedAt !== null);
       }
     }
     throw error;
@@ -366,17 +388,13 @@ export async function deletePatient(id: string): Promise<void> {
     throw new PatientNotFoundError();
   }
 
-  await prisma.$transaction(async (tx) => {
-    const existing = await tx.patient.findUnique({ where: { id } });
-    if (!existing || existing.deletedAt) {
-      throw new PatientNotFoundError();
-    }
-
-    await tx.patient.update({
-      where: { id },
-      data: { deletedAt: new Date() },
-    });
+  const { count } = await prisma.patient.updateMany({
+    where: { id, deletedAt: null },
+    data: { deletedAt: new Date(), version: { increment: 1 } },
   });
+  if (count === 0) {
+    throw new PatientNotFoundError();
+  }
 }
 
 export async function restorePatient(id: string): Promise<PatientResponse> {
@@ -393,10 +411,11 @@ export async function restorePatient(id: string): Promise<PatientResponse> {
     return serializePatient(existing);
   }
 
-  const restored = await prisma.patient.update({
-    where: { id },
-    data: { deletedAt: null },
+  await prisma.patient.updateMany({
+    where: { id, deletedAt: { not: null } },
+    data: { deletedAt: null, version: { increment: 1 } },
   });
+  const restored = await prisma.patient.findUniqueOrThrow({ where: { id } });
   return serializePatient(restored);
 }
 

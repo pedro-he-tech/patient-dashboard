@@ -3,6 +3,7 @@ import {
   PatientValidationError,
   PossibleDuplicateError,
   SsnDuplicateError,
+  VersionConflictError,
 } from "./errors";
 
 /**
@@ -24,7 +25,22 @@ export async function withPatientErrors(
         {
           error: "ssn_duplicate",
           existing_id: error.existingId,
-          message: "A patient with this Social Security number already exists.",
+          existing_deleted: error.existingDeleted,
+          message: error.existingDeleted
+            ? "A deleted patient with this Social Security number already exists. Restore that chart instead of creating another one."
+            : "A patient with this Social Security number already exists.",
+        },
+        { status: 409 },
+      );
+    }
+
+    if (error instanceof VersionConflictError) {
+      return Response.json(
+        {
+          error: "version_conflict",
+          current_patient: error.currentPatient,
+          message:
+            "This patient was updated while you were editing. Reload the latest changes before saving again.",
         },
         { status: 409 },
       );

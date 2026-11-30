@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { DuplicateNotice } from "@/components/patients/duplicate-notice";
 import { Field, fieldDescribedBy } from "@/components/patients/field";
 import { useApi } from "@/components/patients/use-api";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -41,8 +42,13 @@ export function PatientForm(props: PatientFormProps) {
   );
   const [values, setValues] = useState<PatientFormValues>(emptyPatientForm);
   const [clearSsn, setClearSsn] = useState(false);
+  const [loadedVersion, setLoadedVersion] = useState<number | undefined>(
+    undefined,
+  );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [conflict, setConflict] = useState<SaveConflict | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [seededFrom, setSeededFrom] = useState<string | null>(null);
@@ -54,6 +60,7 @@ export function PatientForm(props: PatientFormProps) {
   ) {
     setSeededFrom(existing.data.id);
     setValues(valuesFromPatient(existing.data));
+    setLoadedVersion(existing.data.version);
   }
 
   function update<K extends keyof PatientFormValues>(
@@ -61,15 +68,43 @@ export function PatientForm(props: PatientFormProps) {
     value: PatientFormValues[K],
   ) {
     setValues((current) => ({ ...current, [key]: value }));
+    setRestoreError(null);
+    setConflict((current) =>
+      current?.kind === "version_conflict" ? current : null,
+    );
+  }
+
+  async function restoreExisting(existingId: string) {
+    setRestoring(true);
+    setRestoreError(null);
+    try {
+      await apiRequest<PatientResponse>(`/api/patients/${existingId}/restore`, {
+        method: "POST",
+      });
+      router.push(`/patients/${existingId}`);
+    } catch {
+      setRestoreError("Could not restore that patient. Try again.");
+      setRestoring(false);
+    }
+  }
+
+  function loadLatest(latest: PatientResponse) {
+    existing.setData(latest);
+    setValues(valuesFromPatient(latest));
+    setLoadedVersion(latest.version);
+    setClearSsn(false);
+    setErrors({});
     setConflict(null);
+    setFormError(null);
   }
 
   async function save(confirmDuplicate: boolean) {
     setFormError(null);
+    setRestoreError(null);
     const validated =
       props.mode === "create"
         ? validateCreate(values)
-        : validateUpdate(values, clearSsn);
+        : validateUpdate(values, clearSsn, loadedVersion);
     if (!validated.ok) {
       setErrors(validated.errors);
       setConflict(null);
@@ -173,11 +208,31 @@ export function PatientForm(props: PatientFormProps) {
         </p>
       ) : null}
       {conflict ? (
-        <DuplicateNotice
-          conflict={conflict}
-          pending={pending}
-          onConfirm={() => void save(true)}
-        />
+        conflict.kind === "version_conflict" ? (
+          <Alert variant="destructive">
+            <AlertTitle>Patient was updated</AlertTitle>
+            <AlertDescription>
+              <p>{conflict.message}</p>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3"
+                onClick={() => loadLatest(conflict.currentPatient)}
+              >
+                Load latest changes
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <DuplicateNotice
+            conflict={conflict}
+            pending={pending}
+            restoring={restoring}
+            restoreError={restoreError}
+            onConfirm={() => void save(true)}
+            onRestore={(existingId) => void restoreExisting(existingId)}
+          />
+        )
       ) : null}
 
       <div className="grid items-start gap-4 sm:grid-cols-3">
@@ -343,7 +398,9 @@ export function PatientForm(props: PatientFormProps) {
               checked={clearSsn}
               onCheckedChange={(checked) => {
                 setClearSsn(checked);
-                setConflict(null);
+                setConflict((current) =>
+                  current?.kind === "version_conflict" ? current : null,
+                );
               }}
             />
             Remove the SSN on file

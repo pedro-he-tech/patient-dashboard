@@ -38,6 +38,7 @@ export type PatientResponse = {
   zip_code: string;
   country: string;
   ssn_last4: string | null;
+  version: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

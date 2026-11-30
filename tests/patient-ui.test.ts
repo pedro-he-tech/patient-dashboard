@@ -92,6 +92,13 @@ describe("patient form", () => {
     expect(kept.ok).toBe(true);
     if (kept.ok) {
       expect(kept.body).not.toHaveProperty("ssn");
+      expect(kept.body).not.toHaveProperty("version");
+    }
+
+    const withVersion = validateUpdate({ ...valid, ssn: "" }, false, 3);
+    expect(withVersion.ok).toBe(true);
+    if (withVersion.ok) {
+      expect(withVersion.body.version).toBe(3);
     }
 
     const cleared = validateUpdate({ ...valid, ssn: "900-12-3456" }, true);
@@ -116,6 +123,7 @@ describe("patient form", () => {
       zip_code: "02108",
       country: "US",
       ssn_last4: "3456",
+      version: 1,
       created_at: "2026-01-01T00:00:00.000Z",
       updated_at: "2026-01-01T00:00:00.000Z",
       deleted_at: null,
@@ -125,10 +133,29 @@ describe("patient form", () => {
     expect(JSON.stringify(valuesFromPatient(patient))).not.toContain("900");
   });
 
-  it("reads both 409 shapes", () => {
-    expect(
-      conflictFromBody({ error: "ssn_duplicate", existing_id: "abc" })?.kind,
-    ).toBe("ssn_duplicate");
+  it("reads all 409 shapes", () => {
+    const activeSsn = conflictFromBody({
+      error: "ssn_duplicate",
+      existing_id: "abc",
+      existing_deleted: false,
+    });
+    expect(activeSsn).toMatchObject({
+      kind: "ssn_duplicate",
+      existingId: "abc",
+      existingDeleted: false,
+    });
+
+    const deletedSsn = conflictFromBody({
+      error: "ssn_duplicate",
+      existing_id: "abc",
+      existing_deleted: true,
+    });
+    expect(deletedSsn).toMatchObject({
+      kind: "ssn_duplicate",
+      existingId: "abc",
+      existingDeleted: true,
+    });
+
     const possible = conflictFromBody({
       error: "possible_duplicate",
       possible_duplicates: [
@@ -144,6 +171,21 @@ describe("patient form", () => {
     expect(possible?.kind).toBe("possible_duplicate");
     if (possible?.kind === "possible_duplicate") {
       expect(possible.patients[0]?.ssn_last4).toBe("3456");
+    }
+
+    const versionConflict = conflictFromBody({
+      error: "version_conflict",
+      current_patient: {
+        id: "abc",
+        first_name: "Ada",
+        last_name: "Lovelace",
+        date_of_birth: "1990-01-15",
+        version: 4,
+      },
+    });
+    expect(versionConflict?.kind).toBe("version_conflict");
+    if (versionConflict?.kind === "version_conflict") {
+      expect(versionConflict.currentPatient.version).toBe(4);
     }
   });
 });

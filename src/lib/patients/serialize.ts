@@ -35,6 +35,7 @@ export function serializePatient(patient: Patient): PatientResponse {
     zip_code: patient.zipCode,
     country: trimChar(patient.country) ?? "",
     ssn_last4: trimChar(patient.ssnLast4),
+    version: patient.version,
     created_at: patient.createdAt.toISOString(),
     updated_at: patient.updatedAt.toISOString(),
     deleted_at: patient.deletedAt ? patient.deletedAt.toISOString() : null,

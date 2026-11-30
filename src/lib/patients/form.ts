@@ -34,6 +34,7 @@ export type PatientFormValues = {
 export type SsnConflict = {
   kind: "ssn_duplicate";
   existingId: string;
+  existingDeleted: boolean;
   message: string;
 };
 
@@ -43,7 +44,14 @@ export type PossibleDuplicateConflict = {
   message: string;
 };
 
-export type SaveConflict = SsnConflict | PossibleDuplicateConflict;
+export type VersionConflict = {
+  kind: "version_conflict";
+  currentPatient: PatientResponse;
+  message: string;
+};
+
+export type SaveConflict =
+  SsnConflict | PossibleDuplicateConflict | VersionConflict;
 
 export const emptyPatientForm = (): PatientFormValues => ({
   first_name: "",
@@ -91,6 +99,7 @@ export function validateCreate(
 export function validateUpdate(
   values: PatientFormValues,
   clearSsn: boolean,
+  version?: number,
 ): ValidationResult<UpdatePatientInput> {
   const draft: Record<string, unknown> = {
     first_name: values.first_name,
@@ -104,6 +113,10 @@ export function validateUpdate(
     state: values.state,
     zip_code: values.zip_code,
   };
+
+  if (version !== undefined) {
+    draft.version = version;
+  }
 
   // Sending "" would clear the SSN, because the update schema treats blank as null.
   // Omit the key unless the provider typed a replacement or asked to remove it.
@@ -158,6 +171,8 @@ export function conflictFromBody(body: unknown): SaveConflict | null {
   const record = body as {
     error?: unknown;
     existing_id?: unknown;
+    existing_deleted?: unknown;
+    current_patient?: unknown;
     message?: unknown;
     possible_duplicates?: unknown;
   };
@@ -170,6 +185,7 @@ export function conflictFromBody(body: unknown): SaveConflict | null {
     return {
       kind: "ssn_duplicate",
       existingId: record.existing_id,
+      existingDeleted: record.existing_deleted === true,
       message:
         message || "A patient with this Social Security number already exists.",
     };
@@ -185,6 +201,19 @@ export function conflictFromBody(body: unknown): SaveConflict | null {
       message:
         message ||
         "A patient with the same name and date of birth already exists.",
+    };
+  }
+
+  if (
+    record.error === "version_conflict" &&
+    isPatientResponse(record.current_patient)
+  ) {
+    return {
+      kind: "version_conflict",
+      currentPatient: record.current_patient,
+      message:
+        message ||
+        "This patient was updated while you were editing. Reload the latest changes before saving again.",
     };
   }
 
